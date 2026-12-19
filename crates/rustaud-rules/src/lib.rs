@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use regex::Regex;
+use rustaud_ast::SastRule;
 use rustaud_core::{
     AnalysisLayer, AstScope, Correlator, CvssScore, Finding, NormativeMapping, Severity,
 };
@@ -189,6 +190,31 @@ pub fn build_secret_scanner(rules: &[DeclarativeRule]) -> Result<SecretScanner, 
         }
     }
     Ok(SecretScanner::new(compiled)?)
+}
+
+/// Extracts all enabled SAST rules from `rules` for compilation into `rustaud-ast`.
+#[must_use]
+pub fn build_sast_rules(rules: &[DeclarativeRule]) -> Vec<SastRule> {
+    let mut compiled = Vec::new();
+    for rule in rules {
+        if !rule.enabled {
+            continue;
+        }
+        if let RuleMatcher::Sast { languages, query } = &rule.matcher {
+            compiled.push(SastRule {
+                id: rule.id.clone(),
+                title: rule.name.clone(),
+                description: rule.description.trim().to_owned(),
+                severity: rule.severity,
+                base_confidence: rule.base_confidence,
+                languages: languages.clone(),
+                query: query.clone(),
+                normative: rule.normative.clone(),
+                cvss: rule.cvss.clone(),
+            });
+        }
+    }
+    compiled
 }
 
 /// Baseline cross-layer correlation engine.
