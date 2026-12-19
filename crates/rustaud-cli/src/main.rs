@@ -1,23 +1,27 @@
 //! Command-line entrypoint for `rustaud`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
+use rayon::prelude::*;
 use rustaud_ast::LanguageRegistry;
-use rustaud_core::Correlator;
+use rustaud_core::{Correlator, Finding, Scanner, Severity};
 use rustaud_ingest::{IngestConfig, ingest_artifacts};
 use rustaud_report::{export_experimental_json, export_sarif_v2_1_0};
-use rustaud_rules::CrossLayerCorrelator;
+use rustaud_rules::{CrossLayerCorrelator, build_secret_scanner, load_rules_from_dir};
 
 /// Supported output formats for scan results.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum OutputFormat {
-    /// SARIF v2.1.0 for CI/CD integration.
-    Sarif,
+    /// Human-readable console output.
+    Text,
     /// Structured JSON for experimental metrics.
     Json,
+    /// SARIF v2.1.0 for CI/CD integration.
+    Sarif,
 }
 
 /// Unified contextual static analysis engine for software supply chain security.
@@ -35,37 +39,92 @@ enum Commands {
         /// Target path to analyze.
         #[arg(default_value = ".")]
         path: PathBuf,
+        /// Directory containing declarative YAML rules.
+        #[arg(long, default_value = "rules")]
+        rules: PathBuf,
         /// Output format.
-        #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
-        /// Include Git commit history via `gix`.
+        /// Scan only the working tree, skipping Git commit history.
         #[arg(long, default_value_t = false)]
-        git_history: bool,
+        no_git: bool,
+        /// Optional maximum number of Git commits to inspect.
+        #[arg(long)]
+        max_commits: Option<usize>,
     },
 }
 
-fn main() -> Result<()> {
-    let cli = Cli::parse();
+fn format_text_report(findings: &[Finding], artifact_count: usize, elapsed_ms: u64) -> String {
+    if findings.is_empty() {
+        return format!(
+            "rustaud: 0 findings across {artifact_count} artifact(s) ({elapsed_ms} ms)."
+        );
+    }
 
+    let mut out = format!(
+        "rustaud: {} finding(s) across {artifact_count} artifact(s) ({elapsed_ms} ms):\n",
+        findings.len()
+    );
+    for finding in findings {
+        let commit_suffix = finding
+            .location
+            .git_commit
+            .as_deref()
+            .map(|sha| format!(" @ {}", &sha[..sha.len().min(8)]))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "  [{:?}] {} ({}) {}:{}:{}{}  confidence={:.2}  snippet={}\n",
+            finding.severity,
+            finding.rule_id,
+            finding.title,
+            finding.location.file_path,
+            finding.location.start_line,
+            finding.location.start_column,
+            commit_suffix,
+            finding.confidence_score,
+            finding.redacted_snippet,
+        ));
+    }
+    out
+}
+
+fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Commands::Scan {
             path,
+            rules,
             format,
-            git_history,
+            no_git,
+            max_commits,
         } => {
             let started = Instant::now();
             let mut config = IngestConfig::new(path);
-            config.scan_git_history = git_history;
+            config.scan_git_history = !no_git;
+            config.max_commits = max_commits;
 
-            let _artifacts =
+            let artifacts =
                 ingest_artifacts(&config).context("failed to ingest repository artifacts")?;
-            let _registry = LanguageRegistry::new();
-            let mut findings = Vec::new();
+
+            let rule_defs = if rules.exists() {
+                load_rules_from_dir(&rules)
+                    .with_context(|| format!("failed to load rules from `{}`", rules.display()))?
+            } else {
+                load_rules_from_dir(Path::new("rules")).context("failed to load default rules")?
+            };
+            let secret_scanner =
+                build_secret_scanner(&rule_defs).context("failed to compile secret scanner")?;
+            let registry = LanguageRegistry::new();
+
+            let mut findings: Vec<Finding> = artifacts
+                .par_iter()
+                .flat_map(|artifact| secret_scanner.scan(artifact, &registry))
+                .collect();
 
             CrossLayerCorrelator::new().correlate(&mut findings);
             let elapsed_ms = started.elapsed().as_millis() as u64;
 
             let rendered = match format {
+                OutputFormat::Text => format_text_report(&findings, artifacts.len(), elapsed_ms),
                 OutputFormat::Sarif => {
                     export_sarif_v2_1_0(&findings).context("failed to export SARIF v2.1.0")?
                 }
@@ -74,8 +133,24 @@ fn main() -> Result<()> {
             };
 
             println!("{rendered}");
+
+            let has_high_or_critical = findings.iter().any(|f| f.severity >= Severity::High);
+            if has_high_or_critical {
+                return Ok(ExitCode::from(1));
+            }
         }
     }
 
-    Ok(())
+    Ok(ExitCode::SUCCESS)
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(cli) {
+        Ok(code) => code,
+        Err(err) => {
+            eprintln!("error: {err:#}");
+            ExitCode::from(2)
+        }
+    }
 }

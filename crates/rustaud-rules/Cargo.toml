@@ -13,6 +13,7 @@ workspace = true
 rustaud-core.workspace = true
 rustaud-secrets.workspace = true
 rustaud-ast.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_yaml.workspace = true
 thiserror.workspace = true
