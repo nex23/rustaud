@@ -119,10 +119,13 @@ remediation: "Revoke the exposed key in AWS IAM and inject credentials via envir
 ## Roadmap
 
 - [x] Core workspace architecture and parallel repository/Git ingestion (`gix` + `rayon`).
-- [ ] Hybrid secret detection engine with AST scope filtering (`test_suite` / `mock` suppression).
-- [ ] Tree-sitter SAST ruleset (Python, JavaScript/TypeScript) and IaC ruleset (Dockerfile, Kubernetes YAML).
-- [ ] Cross-layer risk correlation engine and ISO/IEC 27002:2022 / OWASP ASVS compliance reporting.
-- [ ] Reproducible benchmark suite evaluating precision, recall, F1-score, and latency against legacy scanners.
+- [x] Hybrid secret detection engine with AST scope filtering (`test_suite` / `mock` suppression).
+- [x] Tree-sitter SAST ruleset (Rust, Python, JavaScript/TypeScript) and IaC ruleset (Dockerfile, Kubernetes YAML).
+- [x] Cross-layer risk correlation engine and ISO/IEC 27002:2022 / OWASP ASVS compliance reporting.
+- [ ] Reproducible benchmark suite evaluating precision, recall, F1-score, and latency **against legacy scanners** (TruffleHog, Bandit, Checkov) on real-world repositories. *(Synthetic harness completed in `eval/evaluate.py`.)*
+- [ ] Expanded rule coverage (Terraform, GitHub Actions, SQLi/weak-crypto SAST rules, additional secret providers).
+- [ ] Inline suppressions (`// rustaud:ignore`) and `.rustaudignore` baseline configuration.
+- [ ] Pre-built release binaries and reusable GitHub Action for frictionless CI/CD adoption.
 
 ---
 
