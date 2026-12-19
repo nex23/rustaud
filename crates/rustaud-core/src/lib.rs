@@ -75,6 +75,17 @@ impl Severity {
             Self::High | Self::Critical => Self::Critical,
         }
     }
+
+    /// Downgrades the severity by one level, saturating at [`Severity::Info`].
+    #[must_use]
+    pub const fn downgrade(self) -> Self {
+        match self {
+            Self::Info | Self::Low => Self::Info,
+            Self::Medium => Self::Low,
+            Self::High => Self::Medium,
+            Self::Critical => Self::High,
+        }
+    }
 }
 
 /// Categorical confidence level associated with a finding.

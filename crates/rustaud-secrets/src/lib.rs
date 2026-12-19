@@ -132,12 +132,31 @@ impl Scanner for SecretScanner {
                         continue;
                     }
 
-                    let modifier = if rule.downgrade_in_scopes.contains(&ast_context.scope)
-                        || rule.downgrade_in_scopes.is_empty()
-                    {
+                    let in_downgraded_scope = rule.downgrade_in_scopes.contains(&ast_context.scope)
+                        || (rule.downgrade_in_scopes.is_empty()
+                            && matches!(
+                                ast_context.scope,
+                                AstScope::TestCode
+                                    | AstScope::MockOrFixture
+                                    | AstScope::CommentOrDoc
+                            ));
+                    let modifier = if in_downgraded_scope {
                         ast_context.confidence_modifier
                     } else {
                         1.0
+                    };
+                    let effective_severity = if in_downgraded_scope {
+                        match ast_context.scope {
+                            AstScope::TestCode | AstScope::MockOrFixture => {
+                                rule.severity.downgrade().downgrade()
+                            }
+                            AstScope::CommentOrDoc => rule.severity.downgrade(),
+                            AstScope::ProductionCode
+                            | AstScope::Infrastructure
+                            | AstScope::Unknown => rule.severity,
+                        }
+                    } else {
+                        rule.severity
                     };
                     let adjusted_confidence = (rule.base_confidence * modifier).clamp(0.0, 1.0);
                     let start_column = matched.start() + 1;
@@ -157,7 +176,7 @@ impl Scanner for SecretScanner {
                         title: rule.title.clone(),
                         description: rule.description.clone(),
                         layer: AnalysisLayer::Secrets,
-                        severity: rule.severity,
+                        severity: effective_severity,
                         base_severity: rule.severity,
                         confidence: Confidence::from_score(adjusted_confidence),
                         confidence_score: adjusted_confidence,

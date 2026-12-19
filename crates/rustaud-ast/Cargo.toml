@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Decoupled AST/SAST/IaC analysis interfaces and language registry for rustaud"
+description = "Decoupled AST/SAST/IaC analysis interfaces and tree-sitter backends for rustaud"
 
 [lints]
 workspace = true
@@ -12,7 +12,14 @@ workspace = true
 [dependencies]
 rustaud-core.workspace = true
 thiserror.workspace = true
+tree-sitter = { workspace = true, optional = true }
+streaming-iterator = { workspace = true, optional = true }
+tree-sitter-rust = { workspace = true, optional = true }
+tree-sitter-python = { workspace = true, optional = true }
+tree-sitter-javascript = { workspace = true, optional = true }
 
 [features]
-default = []
-# Concrete tree-sitter grammars will be enabled as optional features in Phase 2.
+default = ["rust", "python", "javascript"]
+rust = ["dep:tree-sitter", "dep:streaming-iterator", "dep:tree-sitter-rust"]
+python = ["dep:tree-sitter", "dep:streaming-iterator", "dep:tree-sitter-python"]
+javascript = ["dep:tree-sitter", "dep:streaming-iterator", "dep:tree-sitter-javascript"]

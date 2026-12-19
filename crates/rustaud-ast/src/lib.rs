@@ -1,14 +1,19 @@
 //! Decoupled syntactic AST, SAST, and IaC analysis interfaces for `rustaud`.
 //!
-//! Concrete `tree-sitter` grammars (e.g., Python, Rust, YAML, Dockerfile) are
-//! intentionally deferred to optional Cargo features so the core workspace
-//! compiles cleanly and quickly during early development.
+//! Concrete `tree-sitter` grammars (`rust`, `python`, `javascript`) are enabled
+//! via default Cargo features and can be toggled individually.
+
+#[cfg(any(feature = "rust", feature = "python", feature = "javascript"))]
+pub mod treesitter;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use rustaud_core::{AstContext, AstScope, ContextProvider, Finding, SourceFile};
 use thiserror::Error;
+
+#[cfg(any(feature = "rust", feature = "python", feature = "javascript"))]
+pub use crate::treesitter::{SastRule, SupportedLanguage, TreeSitterAnalyzer, attenuate_severity};
 
 /// Errors emitted by AST parsing or query registration.
 #[derive(Debug, Error)]
@@ -73,6 +78,23 @@ impl LanguageRegistry {
         Self::default()
     }
 
+    /// Creates a registry pre-populated with all enabled `tree-sitter` analyzers.
+    #[cfg(any(feature = "rust", feature = "python", feature = "javascript"))]
+    #[must_use]
+    pub fn with_default_analyzers(sast_rules: &[SastRule]) -> Self {
+        let mut registry = Self::new();
+        for kind in [
+            SupportedLanguage::Rust,
+            SupportedLanguage::Python,
+            SupportedLanguage::JavaScript,
+        ] {
+            if let Ok(analyzer) = TreeSitterAnalyzer::new(kind, sast_rules) {
+                registry.register(Arc::new(analyzer));
+            }
+        }
+        registry
+    }
+
     /// Registers a language analyzer implementation.
     pub fn register(&mut self, analyzer: Arc<dyn AstAnalyzer>) {
         self.analyzers.insert(analyzer.language().clone(), analyzer);
@@ -82,6 +104,16 @@ impl LanguageRegistry {
     #[must_use]
     pub fn get(&self, language: &LanguageId) -> Option<&Arc<dyn AstAnalyzer>> {
         self.analyzers.get(language)
+    }
+
+    /// Runs registered SAST/IaC AST analyzers against `source`.
+    #[must_use]
+    pub fn analyze_source(&self, source: &SourceFile) -> Vec<Finding> {
+        let language = Self::detect_language(&source.path);
+        match self.get(&language) {
+            Some(analyzer) => analyzer.analyze(source),
+            None => Vec::new(),
+        }
     }
 
     /// Detects the likely language or IaC format from a file path.
@@ -100,7 +132,7 @@ impl LanguageRegistry {
         if lower.ends_with(".yml") || lower.ends_with(".yaml") {
             return LanguageId::new("yaml");
         }
-        if lower.ends_with(".js") || lower.ends_with(".ts") {
+        if lower.ends_with(".js") || lower.ends_with(".ts") || lower.ends_with(".mjs") {
             return LanguageId::new("javascript");
         }
         LanguageId::new("unknown")
@@ -122,6 +154,8 @@ impl ContextProvider for LanguageRegistry {
 
 #[cfg(test)]
 mod tests {
+    use rustaud_core::{NormativeMapping, Severity};
+
     use super::*;
 
     #[test]
@@ -142,6 +176,10 @@ mod tests {
             LanguageRegistry::detect_language("app/views.py").as_str(),
             "python"
         );
+        assert_eq!(
+            LanguageRegistry::detect_language("web/app.test.js").as_str(),
+            "javascript"
+        );
     }
 
     #[test]
@@ -151,5 +189,134 @@ mod tests {
         let ctx = registry.context_at(&source, 1);
         assert_eq!(ctx.scope, AstScope::Infrastructure);
         assert_eq!(ctx.language, "dockerfile");
+    }
+
+    #[cfg(feature = "rust")]
+    #[test]
+    fn rust_ast_detects_cfg_test_attr_test_and_comments() {
+        let registry = LanguageRegistry::with_default_analyzers(&[]);
+        let source = SourceFile::from_working_tree(
+            "src/lib.rs",
+            r#"// top comment
+fn prod_fn() {
+    let x = 1;
+}
+
+#[test]
+fn unit_check() {
+    let secret = "dummy";
+}
+
+#[cfg(test)]
+mod tests {
+    fn helper() {
+        let k = "value";
+    }
+}
+"#,
+        );
+
+        assert_eq!(
+            registry.context_at(&source, 1).scope,
+            AstScope::CommentOrDoc
+        );
+        assert_eq!(
+            registry.context_at(&source, 3).scope,
+            AstScope::ProductionCode
+        );
+        assert_eq!(registry.context_at(&source, 8).scope, AstScope::TestCode);
+        assert_eq!(registry.context_at(&source, 14).scope, AstScope::TestCode);
+    }
+
+    #[cfg(feature = "python")]
+    #[test]
+    fn python_ast_detects_test_functions_classes_and_comments() {
+        let registry = LanguageRegistry::with_default_analyzers(&[]);
+        let source = SourceFile::from_working_tree(
+            "app/check.py",
+            r#"# comment line
+def real_func():
+    x = 1
+
+def test_auth():
+    k = "synthetic"
+
+class TestSuite:
+    def run(self):
+        v = 2
+"#,
+        );
+
+        assert_eq!(
+            registry.context_at(&source, 1).scope,
+            AstScope::CommentOrDoc
+        );
+        assert_eq!(
+            registry.context_at(&source, 3).scope,
+            AstScope::ProductionCode
+        );
+        assert_eq!(registry.context_at(&source, 6).scope, AstScope::TestCode);
+        assert_eq!(registry.context_at(&source, 10).scope, AstScope::TestCode);
+    }
+
+    #[cfg(feature = "javascript")]
+    #[test]
+    fn javascript_ast_detects_describe_it_test_and_comments() {
+        let registry = LanguageRegistry::with_default_analyzers(&[]);
+        let source = SourceFile::from_working_tree(
+            "web/app.js",
+            r#"// js comment
+function runProd() {
+  return 1;
+}
+describe("suite", () => {
+  it("works", () => {
+    const token = "abc";
+  });
+});
+"#,
+        );
+
+        assert_eq!(
+            registry.context_at(&source, 1).scope,
+            AstScope::CommentOrDoc
+        );
+        assert_eq!(
+            registry.context_at(&source, 3).scope,
+            AstScope::ProductionCode
+        );
+        assert_eq!(registry.context_at(&source, 7).scope, AstScope::TestCode);
+    }
+
+    #[cfg(feature = "python")]
+    #[test]
+    fn sast_001_detects_os_system_in_python_and_ignores_comments() {
+        let rule = SastRule {
+            id: "SAST-001".to_owned(),
+            title: "Unsafe OS Command Execution".to_owned(),
+            description: "Avoid os.system".to_owned(),
+            severity: Severity::High,
+            base_confidence: 0.78,
+            languages: vec!["python".to_owned()],
+            query: r#"(call function: (attribute attribute: (identifier) @fn) (#match? @fn "^(system|popen)$"))"#.to_owned(),
+            normative: NormativeMapping {
+                cwe: vec!["CWE-78".to_owned()],
+                iso_27002_2022: vec!["A.8.28".to_owned()],
+                owasp_asvs: vec!["V5.3.8".to_owned()],
+                mitre_attack: vec!["T1059".to_owned()],
+            },
+            cvss: None,
+        };
+        let registry = LanguageRegistry::with_default_analyzers(&[rule]);
+        let source = SourceFile::from_working_tree(
+            "app/runner.py",
+            "import os\n# os.system('ignored')\nos.system(user_cmd)\n",
+        );
+
+        let findings = registry.analyze_source(&source);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].rule_id, "SAST-001");
+        assert_eq!(findings[0].location.start_line, 3);
+        assert_eq!(findings[0].severity, Severity::High);
     }
 }

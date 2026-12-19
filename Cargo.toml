@@ -46,6 +46,13 @@ sha2 = "0.10"
 # Pure-Rust Git access (no libgit2 C dependency)
 gix = { version = "0.70", default-features = false, features = ["revision", "blob-diff"] }
 
+# AST parsing (tree-sitter)
+tree-sitter = "0.24"
+streaming-iterator = "0.1"
+tree-sitter-rust = "0.23"
+tree-sitter-python = "0.23"
+tree-sitter-javascript = "0.23"
+
 # Testing
 tempfile = "3"
 

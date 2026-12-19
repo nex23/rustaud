@@ -11,7 +11,9 @@ use rustaud_ast::LanguageRegistry;
 use rustaud_core::{Correlator, Finding, Scanner, Severity};
 use rustaud_ingest::{IngestConfig, ingest_artifacts};
 use rustaud_report::{export_experimental_json, export_sarif_v2_1_0};
-use rustaud_rules::{CrossLayerCorrelator, build_secret_scanner, load_rules_from_dir};
+use rustaud_rules::{
+    CrossLayerCorrelator, build_sast_rules, build_secret_scanner, load_rules_from_dir,
+};
 
 /// Supported output formats for scan results.
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -73,7 +75,7 @@ fn format_text_report(findings: &[Finding], artifact_count: usize, elapsed_ms: u
             .map(|sha| format!(" @ {}", &sha[..sha.len().min(8)]))
             .unwrap_or_default();
         out.push_str(&format!(
-            "  [{:?}] {} ({}) {}:{}:{}{}  confidence={:.2}  snippet={}\n",
+            "  [{:?}] {} ({}) {}:{}:{}{}  scope={:?}  confidence={:.2}  snippet={}\n",
             finding.severity,
             finding.rule_id,
             finding.title,
@@ -81,6 +83,7 @@ fn format_text_report(findings: &[Finding], artifact_count: usize, elapsed_ms: u
             finding.location.start_line,
             finding.location.start_column,
             commit_suffix,
+            finding.ast_context.scope,
             finding.confidence_score,
             finding.redacted_snippet,
         ));
@@ -113,11 +116,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
             };
             let secret_scanner =
                 build_secret_scanner(&rule_defs).context("failed to compile secret scanner")?;
-            let registry = LanguageRegistry::new();
+            let sast_rules = build_sast_rules(&rule_defs);
+            let registry = LanguageRegistry::with_default_analyzers(&sast_rules);
 
             let mut findings: Vec<Finding> = artifacts
                 .par_iter()
-                .flat_map(|artifact| secret_scanner.scan(artifact, &registry))
+                .flat_map(|artifact| {
+                    let mut local = secret_scanner.scan(artifact, &registry);
+                    local.extend(registry.analyze_source(artifact));
+                    local
+                })
                 .collect();
 
             CrossLayerCorrelator::new().correlate(&mut findings);
