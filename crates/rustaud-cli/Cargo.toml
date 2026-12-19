@@ -1,0 +1,25 @@
+[package]
+name = "rustaud-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Command-line interface for the rustaud contextual static analysis engine"
+
+[[bin]]
+name = "rustaud"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+rustaud-core.workspace = true
+rustaud-ingest.workspace = true
+rustaud-secrets.workspace = true
+rustaud-ast.workspace = true
+rustaud-rules.workspace = true
+rustaud-report.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+rayon.workspace = true

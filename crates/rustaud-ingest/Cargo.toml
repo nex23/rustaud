@@ -1,0 +1,15 @@
+[package]
+name = "rustaud-ingest"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Filesystem and pure-Rust Git (gix) artifact ingestion for rustaud"
+
+[lints]
+workspace = true
+
+[dependencies]
+rustaud-core.workspace = true
+gix.workspace = true
+thiserror.workspace = true

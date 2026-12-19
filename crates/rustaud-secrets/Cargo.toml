@@ -1,0 +1,17 @@
+[package]
+name = "rustaud-secrets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Lexical (aho-corasick/regex) and Shannon entropy secret detection for rustaud"
+
+[lints]
+workspace = true
+
+[dependencies]
+rustaud-core.workspace = true
+aho-corasick.workspace = true
+regex.workspace = true
+rayon.workspace = true
+thiserror.workspace = true

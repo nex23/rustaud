@@ -1,0 +1,59 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/rustaud-core",
+    "crates/rustaud-ingest",
+    "crates/rustaud-secrets",
+    "crates/rustaud-ast",
+    "crates/rustaud-rules",
+    "crates/rustaud-report",
+    "crates/rustaud-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+authors = ["rustaud contributors"]
+repository = "https://github.com/example/rustaud"
+
+[workspace.dependencies]
+# Internal workspace crates
+rustaud-core = { path = "crates/rustaud-core" }
+rustaud-ingest = { path = "crates/rustaud-ingest" }
+rustaud-secrets = { path = "crates/rustaud-secrets" }
+rustaud-ast = { path = "crates/rustaud-ast" }
+rustaud-rules = { path = "crates/rustaud-rules" }
+rustaud-report = { path = "crates/rustaud-report" }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+
+# Error handling
+thiserror = "2"
+anyhow = "1"
+
+# Concurrency & matching
+rayon = "1"
+aho-corasick = "1"
+regex = "1"
+
+# Pure-Rust Git access (no libgit2 C dependency)
+gix = { version = "0.70", default-features = false }
+
+# CLI
+clap = { version = "4", features = ["derive"] }
+
+# Benchmarking
+criterion = { version = "0.5", features = ["html_reports"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "warn"

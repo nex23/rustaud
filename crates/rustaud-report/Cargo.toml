@@ -1,0 +1,16 @@
+[package]
+name = "rustaud-report"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "SARIF v2.1.0 and experimental JSON report exporters for rustaud"
+
+[lints]
+workspace = true
+
+[dependencies]
+rustaud-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

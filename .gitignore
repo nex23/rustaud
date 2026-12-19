@@ -1,0 +1,19 @@
+# Build artifacts
+/target
+
+# Agent / local assistant configuration
+AGENTS.md
+.antigravity/
+.gemini/
+
+# IDE / OS noise
+.vscode/
+.idea/
+.DS_Store
+*.swp
+*.swo
+*~
+
+# Benchmark / report temporary outputs
+/reports/
+*.sarif

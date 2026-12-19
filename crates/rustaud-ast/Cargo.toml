@@ -1,0 +1,18 @@
+[package]
+name = "rustaud-ast"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Decoupled AST/SAST/IaC analysis interfaces and language registry for rustaud"
+
+[lints]
+workspace = true
+
+[dependencies]
+rustaud-core.workspace = true
+thiserror.workspace = true
+
+[features]
+default = []
+# Concrete tree-sitter grammars will be enabled as optional features in Phase 2.
