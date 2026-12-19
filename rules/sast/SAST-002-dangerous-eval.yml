@@ -1,0 +1,35 @@
+id: SAST-002
+name: Dangerous Dynamic Code Evaluation
+description: >
+  Detects calls to dynamic code evaluation primitives (`eval`, `exec`) in
+  Python and JavaScript. Executing dynamically constructed strings can lead to
+  arbitrary code execution (CWE-94 / CWE-95).
+layer: sast
+enabled: true
+severity: high
+base_confidence: 0.80
+matcher:
+  kind: sast
+  languages:
+    - python
+    - javascript
+  query: '(call function: (identifier) @fn (#match? @fn "^(eval|exec)$"))'
+  language_queries:
+    javascript: '(call_expression function: (identifier) @fn (#match? @fn "^(eval|exec)$"))'
+normative:
+  cwe:
+    - CWE-95
+  iso_27002_2022:
+    - A.8.28
+  owasp_asvs:
+    - V5.2.4
+  mitre_attack:
+    - T1059
+cvss:
+  version: "3.1"
+  base_score: 8.1
+  vector: "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H"
+tags:
+  - injection
+  - code-execution
+  - owasp-top-10

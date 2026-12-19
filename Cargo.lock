@@ -1911,6 +1911,7 @@ name = "rustaud-secrets"
 version = "0.1.0"
 dependencies = [
  "aho-corasick",
+ "criterion",
  "rayon",
  "regex",
  "rustaud-core",

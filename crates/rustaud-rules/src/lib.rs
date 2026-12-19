@@ -4,6 +4,7 @@
 //! schema carrying normative references (`CWE`, `ISO/IEC 27002:2022`,
 //! `OWASP ASVS`, `MITRE ATT&CK`) and optional CVSS metadata.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use regex::Regex;
@@ -63,8 +64,11 @@ pub enum RuleMatcher {
     Sast {
         /// Target languages for the query.
         languages: Vec<String>,
-        /// `tree-sitter` query expression.
+        /// Default `tree-sitter` query expression.
         query: String,
+        /// Optional per-language query overrides.
+        #[serde(default)]
+        language_queries: HashMap<String, String>,
     },
     /// Infrastructure-as-Code matcher for `Dockerfile` / `YAML`.
     Iac {
@@ -200,7 +204,12 @@ pub fn build_sast_rules(rules: &[DeclarativeRule]) -> Vec<SastRule> {
         if !rule.enabled {
             continue;
         }
-        if let RuleMatcher::Sast { languages, query } = &rule.matcher {
+        if let RuleMatcher::Sast {
+            languages,
+            query,
+            language_queries,
+        } = &rule.matcher
+        {
             compiled.push(SastRule {
                 id: rule.id.clone(),
                 title: rule.name.clone(),
@@ -209,6 +218,7 @@ pub fn build_sast_rules(rules: &[DeclarativeRule]) -> Vec<SastRule> {
                 base_confidence: rule.base_confidence,
                 languages: languages.clone(),
                 query: query.clone(),
+                language_queries: language_queries.clone(),
                 normative: rule.normative.clone(),
                 cvss: rule.cvss.clone(),
             });
@@ -360,7 +370,7 @@ mod tests {
             .join("rules");
 
         let rules = load_rules_from_dir(&rules_dir)?;
-        assert_eq!(rules.len(), 4);
+        assert_eq!(rules.len(), 6);
         for rule in &rules {
             assert!(rule.enabled);
             assert!(!rule.normative.cwe.is_empty());
@@ -368,7 +378,8 @@ mod tests {
         }
 
         let scanner = build_secret_scanner(&rules)?;
-        assert_eq!(scanner.rule_count(), 1);
+        assert_eq!(scanner.rule_count(), 2);
+        assert_eq!(build_sast_rules(&rules).len(), 2);
         assert_eq!(build_iac_rules(&rules).len(), 2);
         Ok(())
     }

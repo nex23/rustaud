@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: vulnerable-api
+spec:
+  containers:
+    - name: api
+      image: example/api:latest
+      securityContext:
+        privileged: true
