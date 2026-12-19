@@ -6,9 +6,11 @@
 
 use std::path::{Path, PathBuf};
 
+use regex::Regex;
 use rustaud_core::{
     AnalysisLayer, AstScope, Correlator, CvssScore, Finding, NormativeMapping, Severity,
 };
+use rustaud_secrets::{SecretRule, SecretScanner, SecretScannerError};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -34,6 +36,10 @@ pub enum RuleError {
         #[source]
         source: serde_yaml::Error,
     },
+
+    /// Failed to compile a secret rule regex or scanner automaton.
+    #[error("failed to compile secret scanner: {0}")]
+    SecretCompile(#[from] SecretScannerError),
 }
 
 /// Plane-specific rule matcher configuration.
@@ -115,6 +121,76 @@ pub fn load_rule_file(path: &Path) -> Result<DeclarativeRule, RuleError> {
     parse_rule_yaml(&content, path)
 }
 
+/// Recursively loads all `.yml` / `.yaml` declarative rules under `dir`.
+pub fn load_rules_from_dir(dir: &Path) -> Result<Vec<DeclarativeRule>, RuleError> {
+    let mut rules = Vec::new();
+    if !dir.exists() {
+        return Ok(rules);
+    }
+    collect_rules_recursive(dir, &mut rules)?;
+    rules.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(rules)
+}
+
+fn collect_rules_recursive(dir: &Path, out: &mut Vec<DeclarativeRule>) -> Result<(), RuleError> {
+    let entries = std::fs::read_dir(dir).map_err(|source| RuleError::Io {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+
+    for entry_res in entries {
+        let entry = entry_res.map_err(|source| RuleError::Io {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rules_recursive(&path, out)?;
+        } else if let Some(ext) = path.extension().and_then(|e| e.to_str())
+            && matches!(ext, "yml" | "yaml")
+        {
+            out.push(load_rule_file(&path)?);
+        }
+    }
+    Ok(())
+}
+
+/// Compiles all enabled secret rules from `rules` into a [`SecretScanner`].
+pub fn build_secret_scanner(rules: &[DeclarativeRule]) -> Result<SecretScanner, RuleError> {
+    let mut compiled = Vec::new();
+    for rule in rules {
+        if !rule.enabled {
+            continue;
+        }
+        if let RuleMatcher::Secret {
+            prefixes,
+            pattern,
+            min_shannon_entropy,
+            downgrade_in_scopes,
+        } = &rule.matcher
+        {
+            let regex = Regex::new(pattern).map_err(|source| SecretScannerError::InvalidRegex {
+                rule_id: rule.id.clone(),
+                source,
+            })?;
+            compiled.push(SecretRule {
+                id: rule.id.clone(),
+                title: rule.name.clone(),
+                description: rule.description.trim().to_owned(),
+                severity: rule.severity,
+                base_confidence: rule.base_confidence,
+                prefixes: prefixes.clone(),
+                pattern: regex,
+                min_entropy: *min_shannon_entropy,
+                downgrade_in_scopes: downgrade_in_scopes.clone(),
+                normative: rule.normative.clone(),
+                cvss: rule.cvss.clone(),
+            });
+        }
+    }
+    Ok(SecretScanner::new(compiled)?)
+}
+
 /// Baseline cross-layer correlation engine.
 ///
 /// Escalates production-scope secret findings when the same repository also
@@ -168,18 +244,16 @@ mod tests {
             .ok_or("missing workspace root")?
             .join("rules");
 
-        let paths = [
-            rules_dir.join("secrets/SEC-001-aws-access-key.yml"),
-            rules_dir.join("sast/SAST-001-unsafe-command-exec.yml"),
-            rules_dir.join("iac/IAC-001-dockerfile-root-user.yml"),
-        ];
-
-        for path in paths {
-            let rule = load_rule_file(&path)?;
+        let rules = load_rules_from_dir(&rules_dir)?;
+        assert_eq!(rules.len(), 3);
+        for rule in &rules {
             assert!(rule.enabled);
             assert!(!rule.normative.cwe.is_empty());
             assert!(!rule.normative.iso_27002_2022.is_empty());
         }
+
+        let scanner = build_secret_scanner(&rules)?;
+        assert_eq!(scanner.rule_count(), 1);
         Ok(())
     }
 

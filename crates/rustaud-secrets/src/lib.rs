@@ -4,14 +4,16 @@
 //! `rustaud-ast` to reduce false positives in tests, mocks, and comments.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use aho_corasick::AhoCorasick;
-use regex::Regex;
+use regex::{Regex, RegexSet};
 use rustaud_core::{
-    AnalysisLayer, AstContext, Confidence, ContextProvider, Finding, NormativeMapping, Scanner,
-    Severity, SourceFile, SourceLocation, redact_secret,
+    AnalysisLayer, AstContext, AstScope, Confidence, ContextProvider, CvssScore, Finding,
+    NormativeMapping, Scanner, Severity, SourceFile, SourceLocation, redact_secret,
 };
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 /// Errors raised while compiling secret detection patterns.
@@ -21,7 +23,7 @@ pub enum SecretScannerError {
     #[error("failed to build prefix automaton: {0}")]
     AutomatonBuild(#[from] aho_corasick::BuildError),
 
-    /// Failed to compile a rule regular expression.
+    /// Failed to compile a rule regular expression or [`RegexSet`].
     #[error("failed to compile regex for rule `{rule_id}`: {source}")]
     InvalidRegex {
         /// Identifier of the failing rule.
@@ -51,8 +53,12 @@ pub struct SecretRule {
     pub pattern: Regex,
     /// Minimum Shannon entropy (bits/char) required to emit a finding.
     pub min_entropy: f32,
+    /// AST scopes in which confidence is attenuated.
+    pub downgrade_in_scopes: Vec<AstScope>,
     /// Normative mappings attached to emitted findings.
     pub normative: NormativeMapping,
+    /// Optional CVSS metadata attached to emitted findings.
+    pub cvss: Option<CvssScore>,
 }
 
 /// Stateless, thread-safe secret scanner operating over `&SourceFile`.
@@ -60,6 +66,7 @@ pub struct SecretRule {
 pub struct SecretScanner {
     rules: Arc<[SecretRule]>,
     prefilter: Arc<AhoCorasick>,
+    regex_set: Arc<RegexSet>,
 }
 
 impl SecretScanner {
@@ -70,9 +77,18 @@ impl SecretScanner {
             .flat_map(|rule| rule.prefixes.iter().map(String::as_str))
             .collect();
         let prefilter = AhoCorasick::new(prefixes)?;
+
+        let pattern_strings: Vec<&str> = rules.iter().map(|r| r.pattern.as_str()).collect();
+        let regex_set =
+            RegexSet::new(pattern_strings).map_err(|source| SecretScannerError::InvalidRegex {
+                rule_id: "<regex_set>".to_owned(),
+                source,
+            })?;
+
         Ok(Self {
             rules: Arc::from(rules),
             prefilter: Arc::new(prefilter),
+            regex_set: Arc::new(regex_set),
         })
     }
 
@@ -85,7 +101,21 @@ impl SecretScanner {
 
 impl Scanner for SecretScanner {
     fn scan(&self, source: &SourceFile, context: &dyn ContextProvider) -> Vec<Finding> {
-        if self.rules.is_empty() || !self.prefilter.is_match(source.as_str()) {
+        if self.rules.is_empty() {
+            return Vec::new();
+        }
+        // Only apply the prefix prefilter when every rule has at least one prefix.
+        let all_have_prefixes = self.rules.iter().all(|r| !r.prefixes.is_empty());
+        if all_have_prefixes && !self.prefilter.is_match(source.as_str()) {
+            return Vec::new();
+        }
+
+        let matching_rules: Vec<usize> = self
+            .regex_set
+            .matches(source.as_str())
+            .into_iter()
+            .collect();
+        if matching_rules.is_empty() {
             return Vec::new();
         }
 
@@ -94,15 +124,33 @@ impl Scanner for SecretScanner {
             let line_number = line_idx + 1;
             let ast_context = context.context_at(source, line_number);
 
-            for rule in self.rules.iter() {
+            for &rule_idx in &matching_rules {
+                let rule = &self.rules[rule_idx];
                 for matched in rule.pattern.find_iter(line) {
                     let candidate = matched.as_str();
                     if shannon_entropy(candidate) < rule.min_entropy {
                         continue;
                     }
-                    let adjusted_confidence =
-                        (rule.base_confidence * ast_context.confidence_modifier).clamp(0.0, 1.0);
-                    let id = format!("{}:{}:{}", rule.id, source.path, line_number);
+
+                    let modifier = if rule.downgrade_in_scopes.contains(&ast_context.scope)
+                        || rule.downgrade_in_scopes.is_empty()
+                    {
+                        ast_context.confidence_modifier
+                    } else {
+                        1.0
+                    };
+                    let adjusted_confidence = (rule.base_confidence * modifier).clamp(0.0, 1.0);
+                    let start_column = matched.start() + 1;
+                    let end_column = matched.end() + 1;
+                    let id = compute_finding_id(
+                        &rule.id,
+                        &source.path,
+                        line_number,
+                        start_column,
+                        source.git_commit.as_deref(),
+                        candidate,
+                    );
+
                     findings.push(Finding {
                         id,
                         rule_id: rule.id.clone(),
@@ -116,19 +164,19 @@ impl Scanner for SecretScanner {
                         location: SourceLocation {
                             file_path: source.path.to_string(),
                             start_line: line_number,
-                            start_column: matched.start() + 1,
+                            start_column,
                             end_line: line_number,
-                            end_column: matched.end() + 1,
+                            end_column,
                             git_commit: source.git_commit.as_ref().map(ToString::to_string),
                         },
                         ast_context: AstContext {
                             scope: ast_context.scope,
                             language: ast_context.language.clone(),
                             enclosing_symbol: ast_context.enclosing_symbol.clone(),
-                            confidence_modifier: ast_context.confidence_modifier,
+                            confidence_modifier: modifier,
                         },
                         normative: rule.normative.clone(),
-                        cvss: None,
+                        cvss: rule.cvss.clone(),
                         correlated_with: Vec::new(),
                         redacted_snippet: redact_secret(candidate).into_owned(),
                     });
@@ -137,6 +185,41 @@ impl Scanner for SecretScanner {
         }
         findings
     }
+}
+
+/// Computes a deterministic SHA-256 identifier without exposing the raw secret.
+#[must_use]
+pub fn compute_finding_id(
+    rule_id: &str,
+    file_path: &str,
+    start_line: usize,
+    start_column: usize,
+    git_commit: Option<&str>,
+    candidate: &str,
+) -> String {
+    let mut candidate_hasher = Sha256::new();
+    candidate_hasher.update(candidate.as_bytes());
+    let candidate_digest = candidate_hasher.finalize();
+
+    let mut id_hasher = Sha256::new();
+    id_hasher.update(rule_id.as_bytes());
+    id_hasher.update(b"|");
+    id_hasher.update(file_path.as_bytes());
+    id_hasher.update(b"|");
+    id_hasher.update(start_line.to_string().as_bytes());
+    id_hasher.update(b"|");
+    id_hasher.update(start_column.to_string().as_bytes());
+    id_hasher.update(b"|");
+    id_hasher.update(git_commit.unwrap_or("").as_bytes());
+    id_hasher.update(b"|");
+    id_hasher.update(candidate_digest);
+    let digest = id_hasher.finalize();
+
+    let mut hex = String::with_capacity(16);
+    for byte in &digest[..8] {
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    hex
 }
 
 /// Computes the Shannon entropy (bits per Unicode scalar value) of `input`.
@@ -165,8 +248,6 @@ pub fn shannon_entropy(input: &str) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use rustaud_core::AstScope;
-
     use super::*;
 
     struct FixedContext(AstScope);
@@ -177,6 +258,26 @@ mod tests {
         }
     }
 
+    fn aws_test_rule() -> Result<SecretRule, Box<dyn std::error::Error>> {
+        Ok(SecretRule {
+            id: "SEC-001".to_owned(),
+            title: "AWS Access Key ID".to_owned(),
+            description: "Synthetic test rule".to_owned(),
+            severity: Severity::High,
+            base_confidence: 0.85,
+            prefixes: vec!["AKIA".to_owned(), "ASIA".to_owned()],
+            pattern: Regex::new(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")?,
+            min_entropy: 3.5,
+            downgrade_in_scopes: vec![
+                AstScope::TestCode,
+                AstScope::MockOrFixture,
+                AstScope::CommentOrDoc,
+            ],
+            normative: NormativeMapping::default(),
+            cvss: None,
+        })
+    }
+
     #[test]
     fn shannon_entropy_distinguishes_uniform_vs_random_strings() {
         assert_eq!(shannon_entropy(""), 0.0);
@@ -185,32 +286,68 @@ mod tests {
     }
 
     #[test]
-    fn ast_context_attenuates_secret_confidence_in_tests() -> Result<(), Box<dyn std::error::Error>>
-    {
-        let rule = SecretRule {
-            id: "SEC-001".to_owned(),
-            title: "AWS Access Key ID".to_owned(),
-            description: "Test rule".to_owned(),
-            severity: Severity::High,
-            base_confidence: 0.85,
-            prefixes: vec!["AKIA".to_owned()],
-            pattern: Regex::new(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")?,
-            min_entropy: 3.5,
-            normative: NormativeMapping::default(),
-        };
-        let scanner = SecretScanner::new(vec![rule])?;
+    fn true_positive_detected_and_redacted_without_leaking_secret()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let scanner = SecretScanner::new(vec![aws_test_rule()?])?;
+        let synthetic_key = ["AKIA", "IOSFODNN7", "EXAMPLE"].concat();
         let source = SourceFile::from_working_tree(
-            "src/test.rs",
-            "const KEY: &str = \"AKIAIOSFODNN7EXAMPLE\";",
+            "src/config.rs",
+            format!("const KEY: &str = \"{synthetic_key}\";"),
         );
 
-        let prod_findings = scanner.scan(&source, &FixedContext(AstScope::ProductionCode));
-        let test_findings = scanner.scan(&source, &FixedContext(AstScope::TestCode));
-
-        assert_eq!(prod_findings.len(), 1);
-        assert_eq!(test_findings.len(), 1);
-        assert!(test_findings[0].confidence_score < prod_findings[0].confidence_score);
-        assert_eq!(prod_findings[0].redacted_snippet, "AKIA****MPLE");
+        let findings = scanner.scan(&source, &FixedContext(AstScope::ProductionCode));
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].rule_id, "SEC-001");
+        assert_eq!(findings[0].confidence, Confidence::High);
+        assert!(!findings[0].redacted_snippet.contains(&synthetic_key));
+        assert!(!findings[0].id.contains(&synthetic_key));
+        assert_eq!(findings[0].redacted_snippet, "AKIA****MPLE");
         Ok(())
+    }
+
+    #[test]
+    fn low_entropy_candidate_is_ignored() -> Result<(), Box<dyn std::error::Error>> {
+        let scanner = SecretScanner::new(vec![aws_test_rule()?])?;
+        let low_entropy_key = ["AKIA", "AAAAAAAAAAAAAAAA"].concat();
+        let source = SourceFile::from_working_tree(
+            "src/config.rs",
+            format!("const KEY: &str = \"{low_entropy_key}\";"),
+        );
+
+        let findings = scanner.scan(&source, &FixedContext(AstScope::ProductionCode));
+        assert!(findings.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn ast_context_attenuates_secret_confidence_in_tests_and_comments()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let scanner = SecretScanner::new(vec![aws_test_rule()?])?;
+        let synthetic_key = ["AKIA", "IOSFODNN7", "EXAMPLE"].concat();
+        let source = SourceFile::from_working_tree(
+            "src/test.rs",
+            format!("const KEY: &str = \"{synthetic_key}\";"),
+        );
+
+        let prod = scanner.scan(&source, &FixedContext(AstScope::ProductionCode));
+        let test = scanner.scan(&source, &FixedContext(AstScope::TestCode));
+        let comment = scanner.scan(&source, &FixedContext(AstScope::CommentOrDoc));
+
+        assert_eq!(prod.len(), 1);
+        assert_eq!(test.len(), 1);
+        assert_eq!(comment.len(), 1);
+        assert!(test[0].confidence_score < prod[0].confidence_score);
+        assert!(comment[0].confidence_score < prod[0].confidence_score);
+        assert_eq!(test[0].confidence, Confidence::Low);
+        Ok(())
+    }
+
+    #[test]
+    fn finding_id_is_deterministic() {
+        let id1 = compute_finding_id("SEC-001", "a.rs", 1, 1, None, "AKIAIOSFODNN7EXAMPLE");
+        let id2 = compute_finding_id("SEC-001", "a.rs", 1, 1, None, "AKIAIOSFODNN7EXAMPLE");
+        let id3 = compute_finding_id("SEC-001", "a.rs", 2, 1, None, "AKIAIOSFODNN7EXAMPLE");
+        assert_eq!(id1, id2);
+        assert_ne!(id1, id3);
     }
 }

@@ -12,4 +12,9 @@ workspace = true
 [dependencies]
 rustaud-core.workspace = true
 gix.workspace = true
+ignore.workspace = true
+rayon.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
