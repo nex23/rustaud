@@ -16,3 +16,10 @@ regex.workspace = true
 rayon.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "secrets_bench"
+harness = false

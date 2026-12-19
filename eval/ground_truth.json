@@ -1,0 +1,114 @@
+{
+  "dataset_version": "1.0.0",
+  "repo_vulnerable": [
+    {
+      "file_path": "app/service.py",
+      "line": 4,
+      "rule_id": "SEC-001",
+      "is_true_positive": false,
+      "expected_severity_with_ast": "medium",
+      "scope": "comment_or_doc",
+      "note": "Commented example key"
+    },
+    {
+      "file_path": "app/service.py",
+      "line": 6,
+      "rule_id": "SEC-001",
+      "is_true_positive": true,
+      "expected_severity_with_ast": "critical",
+      "scope": "production_code",
+      "note": "Production key escalated via Correlation A"
+    },
+    {
+      "file_path": "app/service.py",
+      "line": 11,
+      "rule_id": "SAST-001",
+      "is_true_positive": true,
+      "expected_severity_with_ast": "critical",
+      "scope": "production_code",
+      "note": "os.system in production escalated via Correlation B"
+    },
+    {
+      "file_path": "app/service.py",
+      "line": 15,
+      "rule_id": "SAST-002",
+      "is_true_positive": true,
+      "expected_severity_with_ast": "high",
+      "scope": "production_code",
+      "note": "eval() in Python production code"
+    },
+    {
+      "file_path": "app/test_service.py",
+      "line": 2,
+      "rule_id": "SEC-001",
+      "is_true_positive": false,
+      "expected_severity_with_ast": "low",
+      "scope": "test_code",
+      "note": "Synthetic key inside def test_auth_flow"
+    },
+    {
+      "file_path": "app/test_service.py",
+      "line": 7,
+      "rule_id": "SEC-001",
+      "is_true_positive": false,
+      "expected_severity_with_ast": "low",
+      "scope": "test_code",
+      "note": "Synthetic key inside def test_mock_provider"
+    },
+    {
+      "file_path": "src/lib.rs",
+      "line": 1,
+      "rule_id": "SEC-001",
+      "is_true_positive": false,
+      "expected_severity_with_ast": "medium",
+      "scope": "comment_or_doc",
+      "note": "Commented example key in Rust"
+    },
+    {
+      "file_path": "src/lib.rs",
+      "line": 7,
+      "rule_id": "SEC-001",
+      "is_true_positive": false,
+      "expected_severity_with_ast": "low",
+      "scope": "test_code",
+      "note": "Synthetic key inside #[test]"
+    },
+    {
+      "file_path": "web/app.js",
+      "line": 2,
+      "rule_id": "SAST-002",
+      "is_true_positive": true,
+      "expected_severity_with_ast": "high",
+      "scope": "production_code",
+      "note": "eval() in JS production code"
+    },
+    {
+      "file_path": "web/app.js",
+      "line": 7,
+      "rule_id": "SEC-001",
+      "is_true_positive": false,
+      "expected_severity_with_ast": "low",
+      "scope": "test_code",
+      "note": "Synthetic key inside describe/it test block"
+    },
+    {
+      "file_path": "Dockerfile",
+      "line": 1,
+      "rule_id": "IAC-001",
+      "is_true_positive": true,
+      "expected_severity_with_ast": "critical",
+      "scope": "infrastructure",
+      "note": "Missing non-root USER escalated via Correlation A + B"
+    },
+    {
+      "file_path": "k8s/deploy.yaml",
+      "line": 10,
+      "rule_id": "IAC-002",
+      "is_true_positive": true,
+      "expected_severity_with_ast": "critical",
+      "scope": "infrastructure",
+      "note": "Privileged container escalated via Correlation A"
+    }
+  ],
+  "repo_clean": []
+}

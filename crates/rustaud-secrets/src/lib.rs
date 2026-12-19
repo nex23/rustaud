@@ -369,4 +369,45 @@ mod tests {
         assert_eq!(id1, id2);
         assert_ne!(id1, id3);
     }
+
+    #[test]
+    fn sec_002_detects_synthetic_github_pat_and_redacts_safely()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let rule = SecretRule {
+            id: "SEC-002".to_owned(),
+            title: "GitHub Personal Access Token".to_owned(),
+            description: "Synthetic PAT test rule".to_owned(),
+            severity: Severity::High,
+            base_confidence: 0.90,
+            prefixes: vec!["ghp_".to_owned(), "github_pat_".to_owned()],
+            pattern: Regex::new(r"\b(?:ghp_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{22,})\b")?,
+            min_entropy: 3.5,
+            downgrade_in_scopes: vec![
+                AstScope::TestCode,
+                AstScope::MockOrFixture,
+                AstScope::CommentOrDoc,
+            ],
+            normative: NormativeMapping::default(),
+            cvss: None,
+        };
+        let scanner = SecretScanner::new(vec![rule])?;
+        // Constructed dynamically so no literal PAT-like token exists in source.
+        let synthetic_pat = ["ghp_", "0123456789", "abcdefghij", "KLMNOPQRST", "uvwxyz"].concat();
+        let source = SourceFile::from_working_tree(
+            "src/client.rs",
+            format!("let token = \"{synthetic_pat}\";"),
+        );
+
+        let prod = scanner.scan(&source, &FixedContext(AstScope::ProductionCode));
+        assert_eq!(prod.len(), 1);
+        assert_eq!(prod[0].rule_id, "SEC-002");
+        assert_eq!(prod[0].severity, Severity::High);
+        assert!(!prod[0].redacted_snippet.contains(&synthetic_pat));
+
+        let test_ctx = scanner.scan(&source, &FixedContext(AstScope::TestCode));
+        assert_eq!(test_ctx.len(), 1);
+        assert_eq!(test_ctx[0].severity, Severity::Low);
+        assert!(test_ctx[0].confidence_score < prod[0].confidence_score);
+        Ok(())
+    }
 }

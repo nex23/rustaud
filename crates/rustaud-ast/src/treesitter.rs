@@ -1,5 +1,6 @@
 //! Concrete `tree-sitter` backends for scope classification and SAST queries.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use rustaud_core::{
@@ -70,8 +71,10 @@ pub struct SastRule {
     pub base_confidence: f32,
     /// Target languages (e.g., `["python"]`).
     pub languages: Vec<String>,
-    /// `tree-sitter` S-expression query string.
+    /// Default `tree-sitter` S-expression query string.
     pub query: String,
+    /// Optional per-language query overrides (keyed by lowercase language name).
+    pub language_queries: HashMap<String, String>,
     /// Normative mappings attached to emitted findings.
     pub normative: NormativeMapping,
     /// Optional CVSS metadata.
@@ -110,9 +113,13 @@ impl TreeSitterAnalyzer {
             if !targets_lang {
                 continue;
             }
+            let query_src = rule
+                .language_queries
+                .get(language_id.as_str())
+                .map_or(rule.query.as_str(), String::as_str);
             // Queries written for one grammar (e.g., Python's `call.function.attribute`)
             // may legitimately fail to compile against another grammar; skip cleanly.
-            if let Ok(query) = Query::new(&grammar, &rule.query) {
+            if let Ok(query) = Query::new(&grammar, query_src) {
                 compiled.push(CompiledSastQuery {
                     rule: rule.clone(),
                     query,

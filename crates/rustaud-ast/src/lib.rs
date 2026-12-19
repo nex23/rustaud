@@ -317,6 +317,7 @@ describe("suite", () => {
             base_confidence: 0.78,
             languages: vec!["python".to_owned()],
             query: r#"(call function: (attribute attribute: (identifier) @fn) (#match? @fn "^(system|popen)$"))"#.to_owned(),
+            language_queries: HashMap::new(),
             normative: NormativeMapping {
                 cwe: vec!["CWE-78".to_owned()],
                 iso_27002_2022: vec!["A.8.28".to_owned()],
@@ -336,5 +337,43 @@ describe("suite", () => {
         assert_eq!(findings[0].rule_id, "SAST-001");
         assert_eq!(findings[0].location.start_line, 3);
         assert_eq!(findings[0].severity, Severity::High);
+    }
+
+    #[cfg(all(feature = "python", feature = "javascript"))]
+    #[test]
+    fn sast_002_detects_dangerous_eval_in_python_and_javascript() {
+        let mut overrides = HashMap::new();
+        overrides.insert(
+            "javascript".to_owned(),
+            r#"(call_expression function: (identifier) @fn (#match? @fn "^(eval|exec)$"))"#
+                .to_owned(),
+        );
+        let rule = SastRule {
+            id: "SAST-002".to_owned(),
+            title: "Dangerous Dynamic Code Evaluation".to_owned(),
+            description: "Avoid eval/exec".to_owned(),
+            severity: Severity::High,
+            base_confidence: 0.80,
+            languages: vec!["python".to_owned(), "javascript".to_owned()],
+            query: r#"(call function: (identifier) @fn (#match? @fn "^(eval|exec)$"))"#.to_owned(),
+            language_queries: overrides,
+            normative: NormativeMapping::default(),
+            cvss: None,
+        };
+        let registry = LanguageRegistry::with_default_analyzers(&[rule]);
+
+        let py =
+            SourceFile::from_working_tree("app/calc.py", "def run(expr):\n    return eval(expr)\n");
+        let py_findings = registry.analyze_source(&py);
+        assert_eq!(py_findings.len(), 1);
+        assert_eq!(py_findings[0].rule_id, "SAST-002");
+
+        let js = SourceFile::from_working_tree(
+            "web/calc.js",
+            "function run(expr) {\n  return eval(expr);\n}\n",
+        );
+        let js_findings = registry.analyze_source(&js);
+        assert_eq!(js_findings.len(), 1);
+        assert_eq!(js_findings[0].rule_id, "SAST-002");
     }
 }
