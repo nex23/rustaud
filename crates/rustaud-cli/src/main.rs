@@ -12,7 +12,8 @@ use rustaud_core::{Correlator, Finding, Scanner, Severity};
 use rustaud_ingest::{IngestConfig, ingest_artifacts};
 use rustaud_report::{export_experimental_json, export_sarif_v2_1_0};
 use rustaud_rules::{
-    CrossLayerCorrelator, build_sast_rules, build_secret_scanner, load_rules_from_dir,
+    CrossLayerCorrelator, build_iac_rules, build_sast_rules, build_secret_scanner,
+    load_rules_from_dir,
 };
 
 /// Supported output formats for scan results.
@@ -74,8 +75,13 @@ fn format_text_report(findings: &[Finding], artifact_count: usize, elapsed_ms: u
             .as_deref()
             .map(|sha| format!(" @ {}", &sha[..sha.len().min(8)]))
             .unwrap_or_default();
+        let corr_suffix = if finding.correlated_with.is_empty() {
+            String::new()
+        } else {
+            format!("  correlated=[{}]", finding.correlated_with.join(", "))
+        };
         out.push_str(&format!(
-            "  [{:?}] {} ({}) {}:{}:{}{}  scope={:?}  confidence={:.2}  snippet={}\n",
+            "  [{:?}] {} ({}) {}:{}:{}{}  scope={:?}  confidence={:.2}{}  snippet={}\n",
             finding.severity,
             finding.rule_id,
             finding.title,
@@ -85,6 +91,7 @@ fn format_text_report(findings: &[Finding], artifact_count: usize, elapsed_ms: u
             commit_suffix,
             finding.ast_context.scope,
             finding.confidence_score,
+            corr_suffix,
             finding.redacted_snippet,
         ));
     }
@@ -117,7 +124,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let secret_scanner =
                 build_secret_scanner(&rule_defs).context("failed to compile secret scanner")?;
             let sast_rules = build_sast_rules(&rule_defs);
-            let registry = LanguageRegistry::with_default_analyzers(&sast_rules);
+            let iac_rules = build_iac_rules(&rule_defs);
+            let registry = LanguageRegistry::with_rules(&sast_rules, &iac_rules);
 
             let mut findings: Vec<Finding> = artifacts
                 .par_iter()
