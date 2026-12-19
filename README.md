@@ -135,7 +135,7 @@ remediation: "Revoke the exposed key in AWS IAM and inject credentials via envir
 - **IaC:** `IAC-001` (Dockerfile missing non-root `USER`), `IAC-002` (Kubernetes `privileged: true`).
 - **Reporting:** Console text, **SARIF v2.1.0**, and structured **JSON** for experimental metrics.
 
-### Usage
+## Usage
 
 ```bash
 # Scan working tree (fast, skip Git history)
