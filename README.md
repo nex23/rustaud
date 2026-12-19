@@ -147,7 +147,7 @@ cargo run -p rustaud-cli -- scan <path> --format json
 
 # Limit Git history depth
 cargo run -p rustaud-cli -- scan <path> --max-commits 50
-
+```
 
 ---
 
