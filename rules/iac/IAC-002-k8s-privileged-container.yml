@@ -1,0 +1,36 @@
+id: IAC-002
+name: Kubernetes Privileged Container
+description: >
+  Detects Kubernetes manifests or container specifications that enable
+  `privileged: true`. Privileged containers bypass host isolation boundaries
+  and significantly expand the blast radius of a compromise.
+layer: iac
+enabled: true
+severity: high
+base_confidence: 0.92
+matcher:
+  kind: iac
+  file_patterns:
+    - "*.yml"
+    - "*.yaml"
+  condition: "privileged_container"
+normative:
+  cwe:
+    - CWE-250
+  iso_27002_2022:
+    - A.8.9
+    - A.8.2
+  owasp_asvs:
+    - V14.1.1
+  mitre_attack:
+    - T1611
+    - T1068
+cvss:
+  version: "3.1"
+  base_score: 8.2
+  vector: "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:L"
+tags:
+  - kubernetes
+  - container
+  - privilege-escalation
+  - supply-chain

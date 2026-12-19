@@ -3,6 +3,7 @@
 //! Concrete `tree-sitter` grammars (`rust`, `python`, `javascript`) are enabled
 //! via default Cargo features and can be toggled individually.
 
+pub mod iac;
 #[cfg(any(feature = "rust", feature = "python", feature = "javascript"))]
 pub mod treesitter;
 
@@ -12,6 +13,7 @@ use std::sync::Arc;
 use rustaud_core::{AstContext, AstScope, ContextProvider, Finding, SourceFile};
 use thiserror::Error;
 
+pub use crate::iac::{DockerfileAnalyzer, IacRule, YamlIacAnalyzer};
 #[cfg(any(feature = "rust", feature = "python", feature = "javascript"))]
 pub use crate::treesitter::{SastRule, SupportedLanguage, TreeSitterAnalyzer, attenuate_severity};
 
@@ -82,7 +84,21 @@ impl LanguageRegistry {
     #[cfg(any(feature = "rust", feature = "python", feature = "javascript"))]
     #[must_use]
     pub fn with_default_analyzers(sast_rules: &[SastRule]) -> Self {
+        Self::with_rules(sast_rules, &[])
+    }
+
+    /// Creates a registry with both enabled `tree-sitter` SAST analyzers and IaC analyzers.
+    #[must_use]
+    pub fn with_rules(
+        #[cfg_attr(
+            not(any(feature = "rust", feature = "python", feature = "javascript")),
+            allow(unused_variables)
+        )]
+        sast_rules: &[SastRule],
+        iac_rules: &[IacRule],
+    ) -> Self {
         let mut registry = Self::new();
+        #[cfg(any(feature = "rust", feature = "python", feature = "javascript"))]
         for kind in [
             SupportedLanguage::Rust,
             SupportedLanguage::Python,
@@ -92,6 +108,8 @@ impl LanguageRegistry {
                 registry.register(Arc::new(analyzer));
             }
         }
+        registry.register(Arc::new(DockerfileAnalyzer::new(iac_rules)));
+        registry.register(Arc::new(YamlIacAnalyzer::new(iac_rules)));
         registry
     }
 
