@@ -126,6 +126,31 @@ remediation: "Revoke the exposed key in AWS IAM and inject credentials via envir
 
 ---
 
+## Status & Current Release (`v0.1.0`)
+
+`rustaud` is currently at **`v0.1.0` (MVP)** with all three analysis planes active and a working cross-layer correlation engine:
+
+- **Secrets:** `SEC-001` (AWS Access Key ID), `SEC-002` (GitHub PAT) with Shannon entropy and mandatory redaction (`AKIA****MPLE`).
+- **SAST (`tree-sitter`):** `SAST-001` (Unsafe OS Command Execution), `SAST-002` (Dangerous `eval`/`exec`) across Rust, Python, and JavaScript.
+- **IaC:** `IAC-001` (Dockerfile missing non-root `USER`), `IAC-002` (Kubernetes `privileged: true`).
+- **Reporting:** Console text, **SARIF v2.1.0**, and structured **JSON** for experimental metrics.
+
+### Usage
+
+```bash
+# Scan working tree (fast, skip Git history)
+cargo run -p rustaud-cli -- scan <path> --no-git
+
+# Export SARIF v2.1.0 or experimental JSON
+cargo run -p rustaud-cli -- scan <path> --format sarif
+cargo run -p rustaud-cli -- scan <path> --format json
+
+# Limit Git history depth
+cargo run -p rustaud-cli -- scan <path> --max-commits 50
+
+
+---
+
 ## Contributing
 
 Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for workspace layout, development setup, and pull request guidelines.
