@@ -56,6 +56,15 @@ rustaud scan ./my-service --rules ./custom-rules --fail-on high
 
 ---
 
+### Demo: Contextual Attenuation & Cross-Layer Correlation
+
+<p align="center">
+  <img src="assets/demo-output.jpeg" alt="rustaud Ubuntu terminal demo showing AST attenuation and cross-layer correlation" width="850" />
+</p>
+
+
+---
+
 ## GitHub Actions Integration
 
 Integrate Rustaud into your CI/CD workflow to surface findings directly in the **GitHub Security** tab:
