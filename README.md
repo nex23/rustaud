@@ -1,4 +1,5 @@
 <div align="center">
+  <img src="assets/logo_rustaud.jpeg" alt="rustaud logo" width="140" />
   <h1>🦀 Rustaud</h1>
   <p><strong>Unified, context-aware static security analysis engine written in Rust.</strong></p>
   <p>
