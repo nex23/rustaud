@@ -1,5 +1,6 @@
 <div align="center">
-  <h1>🦀 Rustaud</h1>
+  <img src="assets/logo_rustaud.jpeg" alt="rustaud logo" width="200" />
+  <h1>Rustaud</h1>
   <p><strong>Unified, context-aware static security analysis engine written in Rust.</strong></p>
   <p>
     Detect leaked secrets, SAST vulnerabilities, and IaC misconfigurations in a single pass—using AST context to eliminate alert fatigue.
@@ -29,12 +30,32 @@ Modern DevSecOps pipelines suffer from **tool sprawl** and **alert fatigue**. Se
 
 ## Quick Start
 
-### Installation
+## Installation
+
+### 1. One-line install (no Rust required)
+
+**Linux (`x86_64`):**
 
 ```bash
-git clone [https://github.com/yourusername/rustaud.git](https://github.com/yourusername/rustaud.git)
-cd rustaud
-cargo install --path crates/rustaud-cli
+curl -fsSL https://raw.githubusercontent.com/nex23/rustaud/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/nex23/rustaud/main/scripts/install.ps1 | iex
+```
+
+> **Optional:** Pin a specific version with `RUSTAUD_VERSION=v0.1.0` (Linux) or `$env:RUSTAUD_VERSION="v0.1.0"` (Windows).
+
+### 2. Manual download (no Rust required)
+
+Download the pre-built archive for your platform (`tar.gz` for Linux, `zip` for Windows) and verify its checksum with `SHA256SUMS.txt` from the [GitHub Releases](https://github.com/nex23/rustaud/releases) page.
+
+### 3. From source / Cargo
+
+```bash
+cargo install --git https://github.com/nex23/rustaud.git rustaud-cli
 ```
 
 ### Usage
@@ -52,6 +73,15 @@ rustaud scan . --format sarif --output rustaud-results.sarif
 # Run with custom rules and fail CI on high/critical findings
 rustaud scan ./my-service --rules ./custom-rules --fail-on high
 ```
+
+---
+
+### Demo: Contextual Attenuation & Cross-Layer Correlation
+
+<p align="center">
+  <img src="assets/demo-output.jpeg" alt="rustaud Ubuntu terminal demo showing AST attenuation and cross-layer correlation" width="850" />
+</p>
+
 
 ---
 
@@ -119,10 +149,73 @@ remediation: "Revoke the exposed key in AWS IAM and inject credentials via envir
 ## Roadmap
 
 - [x] Core workspace architecture and parallel repository/Git ingestion (`gix` + `rayon`).
-- [ ] Hybrid secret detection engine with AST scope filtering (`test_suite` / `mock` suppression).
-- [ ] Tree-sitter SAST ruleset (Python, JavaScript/TypeScript) and IaC ruleset (Dockerfile, Kubernetes YAML).
-- [ ] Cross-layer risk correlation engine and ISO/IEC 27002:2022 / OWASP ASVS compliance reporting.
-- [ ] Reproducible benchmark suite evaluating precision, recall, F1-score, and latency against legacy scanners.
+- [x] Hybrid secret detection engine with AST scope filtering (`test_suite` / `mock` suppression).
+- [x] Tree-sitter SAST ruleset (Rust, Python, JavaScript/TypeScript) and IaC ruleset (Dockerfile, Kubernetes YAML).
+- [x] Cross-layer risk correlation engine and ISO/IEC 27002:2022 / OWASP ASVS compliance reporting.
+- [ ] Reproducible benchmark suite evaluating precision, recall, F1-score, and latency **against legacy scanners** (TruffleHog, Bandit, Checkov) on real-world repositories. *(Synthetic harness completed in `eval/evaluate.py`.)*
+- [ ] Expanded rule coverage (Terraform, GitHub Actions, SQLi/weak-crypto SAST rules, additional secret providers).
+- [ ] Inline suppressions (`// rustaud:ignore`) and `.rustaudignore` baseline configuration.
+- [x] Pre-built release binaries (Linux & Windows) and automated GitHub Releases with `SHA256SUMS.txt`.
+- [ ] Reusable GitHub Action for frictionless CI/CD adoption.
+
+---
+
+## Status & Current Release (`v0.1.1`)
+
+`rustaud` is currently at **`v0.1.1`** with all three analysis planes active, a working cross-layer correlation engine, and **pre-built binaries** for Linux and Windows (no Rust toolchain required):
+
+- **Secrets:** `SEC-001` (AWS Access Key ID), `SEC-002` (GitHub PAT) with Shannon entropy and mandatory redaction (`AKIA****MPLE`).
+- **SAST (`tree-sitter`):** `SAST-001` (Unsafe OS Command Execution), `SAST-002` (Dangerous `eval`/`exec`) across Rust, Python, and JavaScript.
+- **IaC:** `IAC-001` (Dockerfile missing non-root `USER`), `IAC-002` (Kubernetes `privileged: true`).
+- **Reporting:** Console text, **SARIF v2.1.0**, and structured **JSON** for experimental metrics.
+- **Distribution:** Automated GitHub Releases (`x86_64-unknown-linux-gnu` `.tar.gz`, `x86_64-pc-windows-msvc` `.zip`, `SHA256SUMS.txt`), one-line installers (`scripts/install.sh`, `scripts/install.ps1`), and `cargo install --git`.
+
+## Usage
+
+### 1. Install the Pre-built Binary
+
+**Linux (`x86_64`):**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nex23/rustaud/main/scripts/install.sh | sh
+rustaud --version
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/nex23/rustaud/main/scripts/install.ps1 | iex
+rustaud.exe --version
+```
+
+*(Alternatively, download the archive directly from [GitHub Releases](https://github.com/nex23/rustaud/releases/tag/v0.1.1), verify it against `SHA256SUMS.txt`, extract the binary, and keep the bundled `rules/` directory handy.)*
+
+### 2. Run Scans with the Binary
+
+```bash
+# Scan working tree (fast, skip Git history)
+rustaud scan <path> --no-git
+
+# Point to an explicit rules directory (e.g., extracted from the release archive)
+rustaud scan <path> --rules ./rules --no-git
+
+# Export SARIF v2.1.0 or structured JSON for experimental metrics
+rustaud scan <path> --format sarif
+rustaud scan <path> --format json
+
+# Limit Git history depth (default scans HEAD + working tree)
+rustaud scan <path> --max-commits 50
+```
+
+> **Windows:** Replace `rustaud` with `rustaud.exe` if running outside a restarted terminal.
+> **Exit codes:** Returns `0` when no `High`/`Critical` findings are emitted, and `1` when at least one `High`/`Critical` finding is detected (ready for CI/CD Shift-Left gating).
+
+### 3. Run from Source (Contributors / Rust Users)
+
+```bash
+cargo run -p rustaud-cli -- scan <path> --no-git
+cargo run -p rustaud-cli -- scan <path> --format sarif
+```
 
 ---
 
