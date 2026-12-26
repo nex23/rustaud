@@ -1,6 +1,6 @@
 <div align="center">
-  <img src="assets/logo_rustaud.jpeg" alt="rustaud logo" width="140" />
-  <h1>🦀 Rustaud</h1>
+  <img src="assets/logo_rustaud.jpeg" alt="rustaud logo" width="200" />
+  <h1>Rustaud</h1>
   <p><strong>Unified, context-aware static security analysis engine written in Rust.</strong></p>
   <p>
     Detect leaked secrets, SAST vulnerabilities, and IaC misconfigurations in a single pass—using AST context to eliminate alert fatigue.
