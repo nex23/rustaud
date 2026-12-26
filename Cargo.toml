@@ -16,7 +16,7 @@ edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 authors = ["rustaud contributors"]
-repository = "https://github.com/example/rustaud"
+repository = "https://github.com/nex23/rustaud"
 
 [workspace.dependencies]
 # Internal workspace crates

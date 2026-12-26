@@ -30,12 +30,32 @@ Modern DevSecOps pipelines suffer from **tool sprawl** and **alert fatigue**. Se
 
 ## Quick Start
 
-### Installation
+## Installation
+
+### 1. One-line install (no Rust required)
+
+**Linux (`x86_64`):**
 
 ```bash
-git clone [https://github.com/yourusername/rustaud.git](https://github.com/yourusername/rustaud.git)
-cd rustaud
-cargo install --path crates/rustaud-cli
+curl -fsSL https://raw.githubusercontent.com/nex23/rustaud/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/nex23/rustaud/main/scripts/install.ps1 | iex
+```
+
+> **Optional:** Pin a specific version with `RUSTAUD_VERSION=v0.1.0` (Linux) or `$env:RUSTAUD_VERSION="v0.1.0"` (Windows).
+
+### 2. Manual download (no Rust required)
+
+Download the pre-built archive for your platform (`tar.gz` for Linux, `zip` for Windows) and verify its checksum with `SHA256SUMS.txt` from the [GitHub Releases](https://github.com/nex23/rustaud/releases) page.
+
+### 3. From source / Cargo
+
+```bash
+cargo install --git https://github.com/nex23/rustaud.git rustaud-cli
 ```
 
 ### Usage
